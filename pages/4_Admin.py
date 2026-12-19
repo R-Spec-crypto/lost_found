@@ -3,7 +3,8 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 from database import (init_db, get_items, get_all_users,
-                      update_item_status, delete_item)
+                      update_item_status, delete_item,
+                      set_role, delete_user_completely)
 from ui import (load_css, hero, gradient_stat, section_title,
                 rate_card, item_header)
 
@@ -15,14 +16,30 @@ if "user" not in st.session_state:
     st.warning("Please login first from the Login page.")
     st.stop()
 
-if st.session_state["user"][3] != "admin":
+my_role = st.session_state["user"][3]
+if my_role not in ("admin", "superadmin"):
     st.error("Access denied. Admins only.")
     st.stop()
 
-hero("🛠️ Admin Dashboard", "Manage all reports, users and item statuses.")
+is_super = my_role == "superadmin"
+me = st.session_state["user"][0]
 
-items = get_items()
-users = get_all_users()
+# ---------- Data (superadmin is hidden from normal admins) ----------
+all_users = get_all_users()
+hidden_ids = {u[0] for u in all_users if u[3] == "superadmin"}
+
+if is_super:
+    users = all_users
+    items = get_items()
+else:
+    users = [u for u in all_users if u[3] != "superadmin"]
+    items = [i for i in get_items() if i[1] not in hidden_ids]
+
+if is_super:
+    hero("👑 Superadmin Panel", "Developer access: you can see and manage everyone.")
+else:
+    hero("🛠️ Admin Dashboard", "Manage all reports, users and item statuses.")
+
 lost = [i for i in items if i[2] == "lost"]
 found = [i for i in items if i[2] == "found"]
 resolved = [i for i in items if i[8] == "resolved"]
@@ -143,7 +160,71 @@ with tab2:
     counts = {}
     for it in items:
         counts[it[1]] = counts.get(it[1], 0) + 1
-    rows = [(u[0], u[1], u[2], "👑 admin" if u[3] == "admin" else "👤 user",
-             counts.get(u[0], 0)) for u in users]
-    udf = pd.DataFrame(rows, columns=["ID", "Name", "Email", "Role", "Reports"])
-    st.dataframe(udf, width="stretch", hide_index=True)
+
+    ACTIONS = ["Select action", "Make admin", "Remove admin",
+               "Delete admin", "Delete user"]
+    ROLE_LABEL = {"superadmin": "👑 superadmin", "admin": "🛡️ admin", "user": "👤 user"}
+
+    # display order: superadmin first (ID 0), then everyone else oldest first
+    supers = [u for u in users if u[3] == "superadmin"]
+    others = sorted([u for u in users if u[3] != "superadmin"], key=lambda u: u[0])
+    rows = [(0, u) for u in supers] + [(n, u) for n, u in enumerate(others, start=1)]
+
+    WIDTHS = [0.6, 1.6, 2.4, 1.3, 1, 2, 1]
+
+    h = st.columns(WIDTHS)
+    for col, text in zip(h, ["ID", "Name", "Email", "Role", "Reports", "Action", ""]):
+        if text:
+            col.markdown(f"**{text}**")
+    st.markdown('<hr style="margin:4px 0 8px 0; border-color:#2A2E42;">',
+                unsafe_allow_html=True)
+
+    for show_id, u in rows:
+        uid, name, email, role = u          # uid = real database id (internal)
+        c = st.columns(WIDTHS, vertical_alignment="center")
+        c[0].write(show_id)                  # number shown on screen
+        c[1].write(name)
+        c[2].write(email)
+        c[3].write(ROLE_LABEL.get(role, role))
+        c[4].write(counts.get(uid, 0))
+
+        if role == "superadmin":
+            c[5].caption("🔒 Protected")
+            continue
+
+        action = c[5].selectbox("Action", ACTIONS, key=f"act_{uid}",
+                                label_visibility="collapsed")
+
+        if c[6].button("Apply", key=f"apply_{uid}"):
+            if action == "Select action":
+                st.warning("Please select an action first.")
+            elif uid == me:
+                st.error("You cannot change or delete your own account.")
+            elif action == "Make admin":
+                if role == "admin":
+                    st.info(f"{name} is already an admin.")
+                else:
+                    set_role(uid, "admin")
+                    st.success(f"{name} is now an admin.")
+                    st.rerun()
+            elif action == "Remove admin":
+                if role != "admin":
+                    st.info(f"{name} is not an admin.")
+                else:
+                    set_role(uid, "user")
+                    st.success(f"{name} is now a normal user.")
+                    st.rerun()
+            elif action == "Delete admin":
+                if role != "admin":
+                    st.error(f"{name} is not an admin. Use 'Delete user' instead.")
+                else:
+                    delete_user_completely(uid)
+                    st.success(f"Admin {name} deleted. They can sign up again.")
+                    st.rerun()
+            elif action == "Delete user":
+                if role == "admin":
+                    st.error(f"{name} is an admin. Use 'Delete admin' instead.")
+                else:
+                    delete_user_completely(uid)
+                    st.success(f"User {name} deleted. They can sign up again.")
+                    st.rerun()

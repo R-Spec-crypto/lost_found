@@ -130,3 +130,52 @@ def get_user_contact(user_id):
     row = c.fetchone()
     conn.close()
     return row
+
+def delete_user_completely(user_id):
+    """Delete a user, all of their items and their image files."""
+    import os
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT image_path FROM items WHERE user_id=?", (user_id,))
+    images = [row[0] for row in c.fetchall() if row[0]]
+    c.execute("DELETE FROM items WHERE user_id=?", (user_id,))
+    c.execute("DELETE FROM users WHERE id=?", (user_id,))
+    conn.commit()
+    conn.close()
+    for path in images:
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except OSError:
+            pass
+
+def set_role(user_id, role):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("UPDATE users SET role=? WHERE id=?", (role, user_id))
+    conn.commit()
+    conn.close()
+
+
+def delete_user_completely(user_id):
+    import os
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT image_path FROM items WHERE user_id=?", (user_id,))
+    images = [row[0] for row in c.fetchall() if row[0]]
+    c.execute("DELETE FROM items WHERE user_id=?", (user_id,))
+    c.execute("DELETE FROM users WHERE id=?", (user_id,))
+    conn.commit()
+    conn.close()
+    for path in images:
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except OSError:
+            pass
+def make_superadmin(email):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("UPDATE users SET role='superadmin' WHERE email=?", (email,))
+    conn.commit()
+    conn.close()
