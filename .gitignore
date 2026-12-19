@@ -1,0 +1,4 @@
+venv/
+uploads/
+lost_found.db
+__pycache__/
